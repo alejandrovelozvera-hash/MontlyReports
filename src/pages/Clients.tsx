@@ -44,7 +44,7 @@ export default function Clients() {
           <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
         <input value={search} onChange={e => setSearch(e.target.value)}
-          placeholder="Buscar clientes..." className="input pl-9" />
+          placeholder="Filtrar clientes por nombre o empresa…" className="input pl-9 h-9 text-sm" />
       </div>
 
       {loading && clients.length === 0 ? (

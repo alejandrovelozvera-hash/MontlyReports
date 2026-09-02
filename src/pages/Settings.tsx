@@ -8,7 +8,8 @@ export default function Settings() {
   const [restoring, setRestoring] = useState(false)
   const [exportingClient, setExportingClient] = useState<string | null>(null)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
-  const [activeTab, setActiveTab] = useState<'general' | 'company' | 'products' | 'packages' | 'template' | 'cloud'>('general')
+  const [activeTab, setActiveTab] = useState<'general' | 'company' | 'products' | 'advanced'>('general')
+  const [advancedSubTab, setAdvancedSubTab] = useState<'packages' | 'template' | 'cloud'>('packages')
 
   useEffect(() => { loadClients() }, [])
 
@@ -47,10 +48,10 @@ export default function Settings() {
       </div>
 
       <div className="flex gap-2 border-b border-surface-200 dark:border-surface-800">
-        {(['general', 'company', 'products', 'packages', 'template', 'cloud'] as const).map((t) => (
+        {(['general', 'company', 'products', 'advanced'] as const).map((t) => (
           <button key={t} onClick={() => setActiveTab(t)}
-            className={`pb-2 px-1 text-sm font-medium capitalize border-b-2 transition-colors ${activeTab === t ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-surface-400 hover:text-surface-600'}`}>
-            {t === 'general' ? 'General' : t === 'company' ? 'Empresa' : t === 'products' ? 'Productos' : t === 'packages' ? 'Paquetes' : t === 'template' ? 'Plantilla Proforma' : 'Supabase / Nube'}
+            className={`pb-2 px-2 text-sm font-medium capitalize border-b-2 transition-colors ${activeTab === t ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-surface-400 hover:text-surface-600'}`}>
+            {t === 'general' ? 'General' : t === 'company' ? 'Empresa' : t === 'products' ? 'Productos' : 'Avanzado'}
           </button>
         ))}
       </div>
@@ -131,9 +132,21 @@ export default function Settings() {
 
       {activeTab === 'company' && <CompanySettings />}
       {activeTab === 'products' && <ProductsManager />}
-      {activeTab === 'packages' && <PackagesManager />}
-      {activeTab === 'template' && <ProformaTemplateManager />}
-      {activeTab === 'cloud' && <SupabaseMigration />}
+      {activeTab === 'advanced' && (
+        <div className="space-y-4">
+          <div className="flex gap-2 p-1 rounded-xl bg-surface-100 dark:bg-surface-800 w-fit">
+            {(['packages','template','cloud'] as const).map((s) => (
+              <button key={s} onClick={() => setAdvancedSubTab(s)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${advancedSubTab === s ? 'bg-white dark:bg-surface-700 shadow-sm text-indigo-600 dark:text-indigo-300' : 'text-surface-500 hover:text-surface-700'}`}>
+                {s === 'packages' ? 'Paquetes' : s === 'template' ? 'Plantilla' : 'Nube'}
+              </button>
+            ))}
+          </div>
+          {advancedSubTab === 'packages' && <PackagesManager />}
+          {advancedSubTab === 'template' && <ProformaTemplateManager />}
+          {advancedSubTab === 'cloud' && <SupabaseMigration />}
+        </div>
+      )}
     </div>
   )
 }

@@ -88,26 +88,39 @@ export default function ReportDialog({
             <input type="text" value={watermark} onChange={(e) => setWatermark(e.target.value)} className="input" placeholder="Ej: CONFIDENCIAL, BORRADOR, etc." />
           </div>
 
-          <button onClick={handleGenerate} disabled={generating || designCount === 0} className="btn-primary w-full">
-            {generating ? (
-              <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Generando...</>
-            ) : (
-              <><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg> Generar PDF</>
-            )}
-          </button>
-
-          <button onClick={onExportZip} disabled={zipping} className="btn-secondary w-full">
-              {zipping ? (
-                <><div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" /> Comprimiendo...</>
-              ) : (
-                <><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg> Exportar ZIP</>
-              )}
+          <div className="rounded-2xl border border-indigo-200 dark:border-indigo-800 overflow-hidden">
+            <button onClick={handleGenerate} disabled={generating || designCount === 0} className="w-full flex items-center gap-3 p-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-left transition-colors">
+              <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                {generating ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>}
+              </span>
+              <span className="flex-1">
+                <span className="text-sm font-semibold block">{generating ? 'Generando…' : 'Generar informe PDF'}</span>
+                <span className="text-xs opacity-80">Ideal para enviar al cliente · incluye tabla + galería</span>
+              </span>
+              {!generating && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-60"><polyline points="9 18 15 12 9 6" /></svg>}
             </button>
+            {designCount === 0 && <p className="px-4 py-2 text-xs text-amber-600 bg-amber-50 dark:bg-amber-950/20">Añade al menos un diseño para generar el informe</p>}
+          </div>
 
-          <button onClick={onExportGallery} className="btn-secondary w-full">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
-            Generar galería HTML
-          </button>
+          <div>
+            <p className="text-[11px] font-semibold tracking-widest text-surface-400 uppercase mb-2">Otras exportaciones</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={onExportZip} disabled={zipping} className="p-3 rounded-xl border border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600 text-left transition-colors disabled:opacity-50">
+                <span className="w-7 h-7 rounded-lg bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-2">
+                  {zipping ? <div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" /> : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>}
+                </span>
+                <span className="text-xs font-semibold block">ZIP</span>
+                <span className="text-[11px] text-surface-400 leading-tight">Imágenes originales</span>
+              </button>
+              <button onClick={onExportGallery} className="p-3 rounded-xl border border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-600 text-left transition-colors">
+                <span className="w-7 h-7 rounded-lg bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-2">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+                </span>
+                <span className="text-xs font-semibold block">Galería HTML</span>
+                <span className="text-[11px] text-surface-400 leading-tight">Vista en navegador</span>
+              </button>
+            </div>
+          </div>
 
           {client.email && (
             <button onClick={handleMailto} className="btn-ghost w-full text-xs">

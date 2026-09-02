@@ -58,6 +58,8 @@ export default function ClientDetail() {
   const [showPrompt, setShowPrompt] = useState(false)
   const [showPromptPlatform, setShowPromptPlatform] = useState(false)
   const [showManage, setShowManage] = useState<'categories' | 'platforms' | null>(null)
+  const [showCreateMenu, setShowCreateMenu] = useState(false)
+  const [showExportMenu, setShowExportMenu] = useState(false)
 
   const loadData = useCallback(async () => {
     if (!id) return
@@ -73,6 +75,7 @@ export default function ClientDetail() {
   useEffect(() => { if (searchParams.get('proforma') === '1') setShowProforma(true) }, [searchParams])
   useEffect(() => { loadCategories().then(setCategories) }, [])
   useEffect(() => { loadPlatforms().then(setPlatforms) }, [])
+  useEffect(() => { if (multiMonth && viewMode === 'calendar') setViewMode('grid') }, [multiMonth, viewMode])
 
   async function handleAddCategory(name: string) {
     await saveCustomCategory(name)
@@ -161,6 +164,25 @@ export default function ClientDetail() {
     await window.electronAPI.toggleDesignPaid(designId)
     loadData()
   }
+  const handleMarkAllPaid = async () => {
+    const pendientes = visible.filter((d) => !d.paid)
+    if (pendientes.length === 0) return
+    const total = pendientes.reduce((s, d) => s + (d.price || 0) + ((d as any).platform_cost || 0), 0)
+    if (!window.confirm(`¿Marcar como cobrado todo ${monthName} ${year}?\n${pendientes.length} diseño${pendientes.length !== 1 ? 's' : ''} · $${total.toFixed(2)}`)) return
+    for (const d of pendientes) await window.electronAPI.toggleDesignPaid(d.id)
+    loadData()
+    showToast('success', `${pendientes.length} diseño${pendientes.length !== 1 ? 's' : ''} marcados como cobrados`)
+  }
+  const handleBatchPaid = async (paid: boolean) => {
+    const ids = Array.from(selected)
+    if (ids.length === 0) return
+    const targets = designs.filter((d) => ids.includes(d.id) && !!d.paid !== paid)
+    if (targets.length === 0) { showToast('success', 'Ya están en ese estado'); return }
+    for (const d of targets) await window.electronAPI.toggleDesignPaid(d.id)
+    setSelected(new Set())
+    loadData()
+    showToast('success', `${targets.length} marcado${targets.length !== 1 ? 's' : ''} como ${paid ? 'cobrado' : 'pendiente'}`)
+  }
 
   const handleBatchDelete = async () => {
     if (!window.confirm(`¿Eliminar ${selected.size} diseño${selected.size !== 1 ? 's' : ''} seleccionado${selected.size !== 1 ? 's' : ''}? Esta acción no se puede deshacer.`)) return
@@ -224,17 +246,37 @@ export default function ClientDetail() {
     loadData()
   }
 
-  const handleUnifiedUpload = async (items: { path: string; name: string; title: string; category: string; price: number; platform: string; platform_cost: number }[]) => {
-    for (const item of items) {
-      await window.electronAPI.createDesign({
-        clientId: id!, title: item.title, category: item.category,
-        filePath: item.path, fileName: item.name, designDate: `${year}-${String(month).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
-        price: item.price,
-        platform: item.platform,
-        platform_cost: item.platform_cost,
-      })
+  const handleUnifiedUpload = async (items: { path: string; name: string; title: string; category: string; price: number; platform: string; platform_cost: number; designDate?: string }[]) => {
+    console.log('[upload] iniciando', items.length, 'items', items)
+    try {
+      for (const item of items) {
+        const dd = item.designDate || `${year}-${String(month).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`
+        console.log('[upload] creando diseño:', { title: item.title, dd, price: item.price, platform: item.platform })
+        const res = await window.electronAPI.createDesign({
+          clientId: id!, title: item.title, category: item.category,
+          filePath: item.path, fileName: item.name, designDate: dd,
+          price: item.price,
+          platform: item.platform,
+          platform_cost: item.platform_cost,
+        })
+        console.log('[upload] creado:', res?.id || res)
+      }
+      const firstDate = items[0]?.designDate ? new Date(items[0].designDate) : null
+      if (firstDate && !isNaN(firstDate.getTime())) {
+        const m = firstDate.getMonth() + 1
+        const y = firstDate.getFullYear()
+        if (!multiMonth && (m !== month || y !== year)) {
+          setMonth(m); setYear(y)
+        }
+      }
+      setPaidFilter('all'); setSelectedTags([])
+      showToast('success', `${items.length} diseño${items.length !== 1 ? 's' : ''} subido${items.length !== 1 ? 's' : ''} — revisa el mes ${monthName} ${year}`)
+      await loadData()
+      setTimeout(() => loadData(), 400)
+    } catch (err: any) {
+      console.error('[upload] error:', err)
+      showToast('error', `Error al subir: ${err?.message || 'desconocido'} — abre DevTools (Ctrl+Shift+I) y copia el error`)
     }
-    loadData()
   }
 
   if (!client) {
@@ -287,89 +329,109 @@ export default function ClientDetail() {
         </div>
       </div>
 
-      {/* Month / actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          {multiMonth ? (
+      {/* Barra superior — Mes y acciones */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!multiMonth ? (
+              <div className="flex items-center gap-2">
+                <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="input w-auto text-sm">
+                  {MONTHS.map((m) => <option key={m} value={m}>{getMonthName(m)}</option>)}
+                </select>
+                <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="input w-auto text-sm">
+                  {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                </select>
+                <button onClick={() => { setMultiMonth(true); setViewMode('grid') }} className="px-2.5 py-1 rounded-full text-xs font-medium border border-surface-200 dark:border-surface-700 text-surface-500 hover:border-indigo-300 hover:text-indigo-600 transition-colors">
+                  Ver rango
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800">
+                <span className="text-xs font-medium text-indigo-700 dark:text-indigo-300">Últimos</span>
+                <select value={monthRange} onChange={(e) => setMonthRange(Number(e.target.value))} className="bg-transparent text-sm font-semibold text-indigo-700 dark:text-indigo-300 focus:outline-none">
+                  <option value={1}>1</option>
+                  <option value={3}>3</option>
+                  <option value={6}>6</option>
+                  <option value={12}>12</option>
+                </select>
+                <span className="text-xs text-indigo-600 dark:text-indigo-400">meses</span>
+                <button onClick={() => { setMultiMonth(false); setViewMode('grid') }} className="ml-2 text-xs font-semibold text-indigo-600 hover:text-indigo-800">→ Mes único</button>
+              </div>
+            )}
+            <div className="hidden sm:block w-px h-6 bg-surface-200 dark:bg-surface-700" />
             <div className="flex items-center gap-2">
-              <span className="text-sm text-surface-400">Últimos</span>
-              <select value={monthRange} onChange={(e) => setMonthRange(Number(e.target.value))} className="input w-16 text-sm">
-                <option value={1}>1</option>
-                <option value={3}>3</option>
-                <option value={6}>6</option>
-                <option value={12}>12</option>
-              </select>
-              <span className="text-sm text-surface-400">meses</span>
+              <span className="text-sm font-medium text-surface-700 dark:text-surface-300">{visible.length} diseño{visible.length !== 1 ? 's' : ''}</span>
+              {(() => { const th = visible.reduce((s, d) => s + (d.price || 0), 0); const tp = visible.reduce((s, d) => s + ((d as any).platform_cost || 0), 0); const tot = th + tp; return tot > 0 ? <span className="text-sm text-surface-400">· <span className="font-semibold text-emerald-600">${th.toFixed(2)}</span>{tp > 0 && <span className="text-indigo-600"> + ${tp.toFixed(2)} pauta</span>} <span className="font-semibold text-surface-900 dark:text-surface-100">= ${tot.toFixed(2)}</span></span> : null })()}
+              <div className="flex border border-surface-200 dark:border-surface-700 rounded-lg overflow-hidden ml-1">
+                <button onClick={() => setViewMode('grid')} title="Grilla" className={`px-2.5 py-1.5 text-xs ${viewMode === 'grid' ? 'bg-surface-900 dark:bg-white text-white dark:text-surface-900' : 'text-surface-400 hover:text-surface-600'}`}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+                </button>
+                <button onClick={() => { if (!multiMonth) setViewMode('calendar') }} disabled={multiMonth} title={multiMonth ? 'Calendario no disponible en rango' : 'Calendario'} className={`px-2.5 py-1.5 text-xs ${viewMode === 'calendar' ? 'bg-surface-900 dark:bg-white text-white dark:text-surface-900' : 'text-surface-400 hover:text-surface-600 disabled:opacity-30 disabled:cursor-not-allowed'}`}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                </button>
+              </div>
+              <button onClick={() => setCompactView(v => !v)}
+                className="p-1.5 rounded-lg text-surface-400 hover:text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
+                title={compactView ? 'Vista cómoda' : 'Vista compacta'}>
+                {compactView
+                  ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                  : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                }
+              </button>
             </div>
-          ) : (
-            <>
-              <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="input w-auto">
-                {MONTHS.map((m) => <option key={m} value={m}>{getMonthName(m)}</option>)}
-              </select>
-              <select value={year} onChange={(e) => setYear(Number(e.target.value))} className="input w-auto">
-                {years.map((y) => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </>
-          )}
-          <button onClick={() => setMultiMonth(!multiMonth)} className={`btn-ghost text-xs ${multiMonth ? 'text-indigo-600 dark:text-indigo-400' : ''}`}>
-            {multiMonth ? 'Mes único' : 'Multimes'}
-          </button>
-          <div className="flex border border-surface-200 dark:border-surface-700 rounded-lg overflow-hidden">
-            <button onClick={() => setViewMode('grid')} className={`px-2.5 py-1.5 text-xs ${viewMode === 'grid' ? 'bg-surface-100 dark:bg-surface-700 text-surface-900 dark:text-surface-100' : 'text-surface-400 hover:text-surface-600'}`}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
-            </button>
-            <button onClick={() => setViewMode('calendar')} className={`px-2.5 py-1.5 text-xs ${viewMode === 'calendar' ? 'bg-surface-100 dark:bg-surface-700 text-surface-900 dark:text-surface-100' : 'text-surface-400 hover:text-surface-600'}`}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <button onClick={() => setShowCreateMenu(v => !v)} className="btn-primary text-sm pr-2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                Crear
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${showCreateMenu ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9" /></svg>
+              </button>
+              {showCreateMenu && (
+                <div className="absolute right-0 top-full mt-2 w-52 rounded-xl border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 shadow-xl z-20 overflow-hidden py-1">
+                  <button onClick={() => { setShowCreateMenu(false); setShowUploader(true) }} className="w-full text-left px-3 py-2 text-sm hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                    Subir imágenes
+                    <span className="ml-auto text-xs text-surface-400">Principal</span>
+                  </button>
+                  <button onClick={() => { setShowCreateMenu(false); setShowUrlImport(true) }} className="w-full text-left px-3 py-2 text-sm hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+                    Desde URL
+                  </button>
+                  <button onClick={() => { setShowCreateMenu(false); setShowTemplates(true) }} className="w-full text-left px-3 py-2 text-sm hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                    Desde plantilla
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="relative">
+              <button onClick={() => setShowExportMenu(v => !v)} className="btn-secondary text-sm pr-2">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                Exportar
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${showExportMenu ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9" /></svg>
+              </button>
+              {showExportMenu && (
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 shadow-xl z-20 overflow-hidden py-1">
+                  <button onClick={() => { setShowExportMenu(false); setShowReport(true) }} className="w-full text-left px-3 py-2.5 hover:bg-surface-50 dark:hover:bg-surface-700 flex gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 flex items-center justify-center shrink-0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14 2 14 8 20 8" /></svg></span>
+                    <span className="text-left"><span className="text-sm font-medium block">Informe PDF</span><span className="text-xs text-surface-400">Para enviar al cliente</span></span>
+                  </button>
+                  <button onClick={() => { setShowExportMenu(false); setShowPresentation(true) }} className="w-full text-left px-3 py-2.5 hover:bg-surface-50 dark:hover:bg-surface-700 flex gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-surface-100 dark:bg-surface-700 text-surface-600 flex items-center justify-center shrink-0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+                    <span className="text-left"><span className="text-sm font-medium block">Presentar</span><span className="text-xs text-surface-400">Pantalla completa</span></span>
+                  </button>
+                </div>
+              )}
+            </div>
+            <button onClick={() => setShowProforma(true)} className="btn-secondary text-sm">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
+              Proforma
             </button>
           </div>
-          <span className="text-sm text-surface-400 ml-2">{visible.length} diseño{visible.length !== 1 ? 's' : ''}</span>
-          <button onClick={() => setCompactView(v => !v)}
-            className="ml-2 p-1.5 rounded-lg text-surface-400 hover:text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800 transition-colors"
-            title={compactView ? 'Vista cómoda' : 'Vista compacta'}>
-            {compactView
-              ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-              : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-            }
-          </button>
-          {visible.reduce((s, d) => s + (d.price || 0), 0) > 0 && (
-            <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 ml-1">
-              · ${visible.reduce((s, d) => s + (d.price || 0), 0).toFixed(2)}
-            </span>
-          )}
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setShowTemplates(true)} className="btn-secondary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
-            </svg>
-            Plantillas
-          </button>
-          <button onClick={() => setShowUploader(true)} className="btn-primary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
-            Subir
-          </button>
-          <button onClick={() => setShowUrlImport(true)} className="btn-secondary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
-            URL
-          </button>
-          <button onClick={() => setShowPresentation(true)} className="btn-secondary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-            </svg>
-            Presentar
-          </button>
-          <button onClick={() => setShowProforma(true)} className="btn-secondary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/>
-            </svg>
-            Proforma
-          </button>
-          <button onClick={() => setShowReport(true)} className="btn-secondary text-sm">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
-            Informe
-          </button>
-        </div>
+        {(showCreateMenu || showExportMenu) && <div className="fixed inset-0 z-10" onClick={() => { setShowCreateMenu(false); setShowExportMenu(false) }} />}
+        {multiMonth && viewMode === 'calendar' && <p className="text-xs px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300">Calendario no disponible en vista de rango — mostrando grilla</p>}
       </div>
 
       {/* Batch action bar */}
@@ -390,9 +452,33 @@ export default function ClientDetail() {
           {showPromptPlatform && <PromptDialog title="Nueva plataforma" placeholder="Nombre de la plataforma" onConfirm={handleAddPlatform} onCancel={() => setShowPromptPlatform(false)} />}
           {batchCat && <button onClick={handleBatchCategorize} className="btn-primary text-xs h-8">Aplicar</button>}
           <button onClick={() => setSelected(new Set())} className="btn-ghost text-xs">Limpiar</button>
-          <button onClick={handleBatchDelete} className="btn-danger text-xs ml-auto">Borrar seleccionados</button>
+          <div className="flex items-center gap-1 ml-auto">
+            <button onClick={() => handleBatchPaid(true)} className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">✓ Cobrado</button>
+            <button onClick={() => handleBatchPaid(false)} className="px-2.5 py-1 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/20 text-xs font-semibold">○ Pendiente</button>
+            <button onClick={handleBatchDelete} className="btn-danger text-xs ml-2">Borrar</button>
+          </div>
         </div>
       )}
+
+      {selected.size === 0 && visible.length > 1 && (
+        <p className="text-xs text-surface-400">Tip: usa el check <span className="inline-flex w-3 h-3 rounded border border-surface-300 align-middle mx-0.5" /> en cada tarjeta para seleccionar varios y editar en lote</p>
+      )}
+
+      {/* Cobro masivo del mes — solo en Todos/Pendientes */}
+      {(() => { if (paidFilter === 'paid') return null; const pendientes = visible.filter((d) => !d.paid); const pendTotal = pendientes.reduce((s, d) => s + (d.price || 0) + ((d as any).platform_cost || 0), 0); return pendientes.length > 0 ? (
+        <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800">
+          <span className="text-xs font-medium text-amber-800 dark:text-amber-200">{pendientes.length} pendiente{pendientes.length !== 1 ? 's' : ''} · ${pendTotal.toFixed(2)} por cobrar</span>
+          <button onClick={handleMarkAllPaid} className="ml-auto px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shadow-sm hover:shadow">
+            ✓ Cobrar todo {monthName}
+          </button>
+        </div>
+      ) : visible.length > 0 ? (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800">
+          <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">✓ Todo cobrado — ${visible.reduce((s, d) => s + (d.price || 0) + ((d as any).platform_cost || 0), 0).toFixed(2)}</span>
+          <span className="text-[11px] text-emerald-600/60 dark:text-emerald-300/50 ml-auto hidden sm:inline">Cobrado = el cliente ya te pagó</span>
+        </div>
+      ) : null })()}
+      {paidFilter !== 'paid' && visible.length > 0 && <p className="text-[11px] text-surface-400 -mt-1 ml-1">Cobrado = el cliente ya te pagó · Pendiente = por cobrar</p>}
 
       {/* Paid filter + Category filters */}
       <div className="flex flex-wrap items-center gap-2">
@@ -444,9 +530,9 @@ export default function ClientDetail() {
           <div className="w-12 h-12 mx-auto rounded-full bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-4">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-surface-400"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
           </div>
-          <h4 className="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-1">Sin diseños</h4>
-          <p className="text-sm text-surface-400 mb-4">
-            {multiMonth ? 'No hay diseños en este período' : `No hay diseños para ${monthName} ${year}`}
+          <h4 className="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-1">Sin diseños aquí</h4>
+          <p className="text-sm text-surface-400 mb-4 max-w-sm mx-auto">
+            {multiMonth ? 'No hay diseños en este rango. Prueba con otro rango o cambia a mes único.' : `No hay diseños para ${monthName} ${year}. Súbelos y define honorario + pauta opcional.`}
           </p>
           <div className="flex items-center justify-center gap-3 flex-wrap">
             <button onClick={() => setShowUploader(true)} className="btn-primary">Subir diseños</button>
@@ -512,11 +598,11 @@ export default function ClientDetail() {
                     </span>
                   )}
                 </button>
-                <button onClick={() => toggleSelect(d.id)}
-                  className={`absolute top-2 right-2 w-5 h-5 rounded flex items-center justify-center transition-colors ${
+                <button onClick={() => toggleSelect(d.id)} title={selected.has(d.id) ? 'Quitar de selección' : 'Seleccionar para acción en lote'}
+                  className={`absolute top-2 right-2 w-5 h-5 rounded-md flex items-center justify-center border transition-all ${
                     selected.has(d.id)
-                      ? 'bg-indigo-500 text-white'
-                      : 'bg-black/30 text-white/70 hover:bg-black/50 opacity-0 group-hover:opacity-100'
+                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
+                      : 'bg-white/90 dark:bg-surface-800/90 border-surface-200 dark:border-surface-600 text-surface-400 hover:border-indigo-300 hover:text-indigo-600 backdrop-blur-sm'
                   }`}>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
                 </button>
@@ -533,8 +619,8 @@ export default function ClientDetail() {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                    <button onClick={() => handleToggleFavorite(d.id)}
+                  <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100 transition-opacity shrink-0">
+                    <button onClick={() => handleToggleFavorite(d.id)} title={d.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'}
                       className={`p-1 rounded transition-colors ${d.favorite ? 'text-yellow-500 hover:text-yellow-600' : 'text-surface-400 hover:text-yellow-500'}`}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill={d.favorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
                     </button>
@@ -554,26 +640,21 @@ export default function ClientDetail() {
                       className="p-1 rounded text-surface-400 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/30">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                     </button>
-                    <button onClick={() => handleTogglePaid(d.id)}
-                      title={d.paid ? 'Cobrado ✓' : 'Marcar como cobrado'}
-                      className={`p-1 rounded transition-colors ${d.paid ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/30' : 'text-surface-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'}`}>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                    </button>
                     <button onClick={() => handleDelete(d.id)}
-                      className="p-1 rounded text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30">
+                      className="p-1 rounded text-surface-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30" title="Eliminar diseño">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
                     </button>
                   </div>
                 </div>
-                <div className="flex items-center justify-between mt-1">
+                <div className="flex items-center justify-between mt-2 gap-2">
                   <p className="text-[10px] text-surface-400">
                     {new Date(d.design_date).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
                   </p>
-                  {d.price > 0 && (
-                    <p className={`text-[10px] font-semibold truncate max-w-[80px] ${d.paid ? 'text-emerald-500' : 'text-amber-500'}`}>
-                      ${d.price.toFixed(2)}{d.paid ? ' ✓' : ' •'}
-                    </p>
-                  )}
+                  <button onClick={() => handleTogglePaid(d.id)} title={d.paid ? 'Cambiar a pendiente' : 'Cambiar a cobrado'}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:shadow ${d.paid ? 'bg-emerald-500 border-emerald-500 text-white hover:bg-emerald-600' : 'bg-amber-50 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/30 hover:border-amber-400'}`}>
+                    {d.paid ? '✓ Cobrado' : '○ Pendiente'} · ${((d.price || 0) + ((d as any).platform_cost || 0)).toFixed(2)}
+                    <span className="text-[9px] opacity-60 hidden group-hover:inline">↻</span>
+                  </button>
                 </div>
               </div>
             </div>

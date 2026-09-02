@@ -6,9 +6,9 @@ const sections = [
   { label: 'Principal', links: [
     { to: '/', label: 'Dashboard', icon: 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z' },
     { to: '/clients', label: 'Clientes', icon: 'M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2' },
-  ]},
-  { label: 'Reportes', links: [
     { to: '/finance', label: 'Finanzas', icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 1v1' },
+  ]},
+  { label: 'Herramientas', links: [
     { to: '/settings', label: 'Configuración', icon: 'M12 15a3 3 0 100-6 3 3 0 000 6z' },
   ]},
 ]
@@ -53,15 +53,15 @@ export default function Sidebar({ darkMode, onToggleDarkMode, onOpenProforma }: 
                     {link.label}
                   </NavLink>
               ))}
-              {sec.label === 'Principal' && (
+              {sec.label === 'Herramientas' && (
                 <button onClick={onOpenProforma}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200"
-                  onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.03)'}
-                  onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-surface-500 dark:text-surface-400 hover:text-surface-700 dark:hover:text-surface-200 border border-dashed border-surface-200 dark:border-surface-700 mt-1"
+                  title="Crear proforma rápida">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="shrink-0">
                     <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
                   </svg>
                   Proformas
+                  <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600">↵</span>
                 </button>
               )}
             </div>

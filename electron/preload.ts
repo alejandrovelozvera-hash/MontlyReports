@@ -58,8 +58,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getImageUrl: (filePath: string) => {
     if (!filePath) { console.warn('[getImageUrl] empty path'); return '' }
     if (filePath.startsWith('http')) return filePath
-    const result = ipcRenderer.sendSync('image:get-url-sync', filePath)
-    if (result) return result
+    try {
+      const result = ipcRenderer.sendSync('image:get-url-sync', filePath)
+      if (result) return result
+    } catch (e) {
+      console.warn('[getImageUrl] sendSync error:', e)
+    }
     console.warn('[getImageUrl] fallback to media:// for:', filePath)
     return `media:///${filePath.replace(/\\/g, '/')}`
   },

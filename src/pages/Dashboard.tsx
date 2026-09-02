@@ -22,6 +22,8 @@ export default function Dashboard() {
   const [categoryStats, setCategoryStats] = useState<{ category: string; count: number }[]>([])
   const [uploadClient, setUploadClient] = useState<Client | null>(null)
   const [previews, setPreviews] = useState<Record<string, Design[]>>({})
+  const [inactiveClients, setInactiveClients] = useState<Client[]>([])
+  const [pendingThisMonth, setPendingThisMonth] = useState<{ count: number; total: number; items: (Design & { client_name: string })[] }>({ count: 0, total: 0, items: [] })
 
   useEffect(() => { loadClients() }, [])
 
@@ -61,6 +63,22 @@ export default function Dashboard() {
       })
       overdue.sort((a,b) => b.days - a.days)
       setOverdueAlerts(overdue.slice(0, 5))
+      const pendingMonth: (Design & { client_name: string })[] = []
+      let pendCount = 0; let pendTotal = 0
+      const inactive: Client[] = []
+      clients.forEach((c, i) => {
+        const d = allDesigns[i]
+        const monthDesigns = d.filter((x: any) => { const dd = new Date(x.design_date); return dd.getMonth() + 1 === cm && dd.getFullYear() === cy })
+        if (monthDesigns.length === 0) inactive.push(c)
+        monthDesigns.forEach((x: any) => {
+          if (!x.paid && (x.price || 0) + ((x as any).platform_cost || 0) > 0) {
+            pendCount++; pendTotal += (x.price || 0) + ((x as any).platform_cost || 0)
+            pendingMonth.push({ ...x, client_name: c.name })
+          }
+        })
+      })
+      setInactiveClients(inactive)
+      setPendingThisMonth({ count: pendCount, total: pendTotal, items: pendingMonth.slice(0, 6) })
 
       // Send Windows notification if overdue items exist
       if (overdue.length > 0 && window.electronAPI.notify) {
@@ -100,7 +118,10 @@ export default function Dashboard() {
           <p className="text-sm text-surface-500 mt-1">Resumen de actividad — {month} {year}</p>
         </div>
         <div className="w-72">
-          <SearchBar />
+          <button onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))} className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 text-sm text-surface-400 hover:border-indigo-300 transition-colors">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            Buscar… <span className="ml-auto text-xs px-1.5 py-0.5 rounded bg-surface-100 dark:bg-surface-700 border">Ctrl+K</span>
+          </button>
         </div>
       </div>
 
@@ -161,6 +182,61 @@ export default function Dashboard() {
         <button onClick={() => setEditingGoal(true)} className="btn-secondary text-sm w-full">
           🎯 Definir meta mensual de ingresos
         </button>
+      )}
+
+      {/* Cobros de este mes — acción rápida */}
+      {pendingThisMonth.count > 0 && (
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/20 overflow-hidden">
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6" /></svg>
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">{pendingThisMonth.count} pendiente{pendingThisMonth.count !== 1 ? 's' : ''} este mes · ${pendingThisMonth.total.toFixed(2)} por cobrar</p>
+                <p className="text-xs text-amber-700/70 dark:text-amber-300/60">Marca todos como cobrados de una vez</p>
+              </div>
+            </div>
+            <button onClick={async () => {
+              if (!window.confirm(`¿Marcar ${pendingThisMonth.count} diseños de ${month} como cobrados?`)) return
+              for (const d of pendingThisMonth.items) await window.electronAPI.toggleDesignPaid(d.id)
+              const allPending = pendingThisMonth.items.length < pendingThisMonth.count ? await window.electronAPI.searchDesigns('') : []
+              location.reload()
+            }} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shrink-0">
+              ✓ Cobrar todo
+            </button>
+          </div>
+          <div className="px-5 pb-3 flex gap-2 overflow-x-auto">
+            {pendingThisMonth.items.map((d) => (
+              <span key={d.id} className="px-2.5 py-1 rounded-full bg-white dark:bg-surface-800 border border-amber-200 dark:border-amber-800 text-xs font-medium text-surface-700 dark:text-surface-300 whitespace-nowrap">
+                {d.title} · {d.client_name}
+              </span>
+            ))}
+            {pendingThisMonth.count > 6 && <span className="text-xs text-amber-700/60 self-center">+{pendingThisMonth.count - 6} más</span>}
+          </div>
+        </div>
+      )}
+
+      {/* Clientes sin diseños este mes */}
+      {inactiveClients.length > 0 && (
+        <div className="glass-card p-5">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-semibold" style={{color:'rgb(var(--text-primary))'}}>💤 Sin diseños este mes</p>
+            <span className="text-xs text-surface-400">{inactiveClients.length} cliente{inactiveClients.length !== 1 ? 's' : ''}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {inactiveClients.map((c) => (
+              <button key={c.id} onClick={() => setUploadClient(c)} className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-surface-200 dark:border-surface-700 hover:border-indigo-300 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/20 text-left transition-colors">
+                <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs shrink-0" style={{backgroundColor: c.color}}>{c.name.charAt(0)}</div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate">{c.name}</p>
+                  <p className="text-xs text-surface-400">Sin entregas en {month}</p>
+                </div>
+                <span className="text-xs font-semibold text-indigo-600">Subir →</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Alertas de cobro pendiente */}
@@ -295,8 +371,10 @@ export default function Dashboard() {
               await window.electronAPI.createDesign({
                 clientId: uploadClient.id, title: item.title, category: item.category,
                 filePath: item.path, fileName: item.name,
-                designDate: `${getCurrentYear()}-${String(getCurrentMonth()).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
+                designDate: (item as any).designDate || `${getCurrentYear()}-${String(getCurrentMonth()).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`,
                 price: item.price,
+                platform: (item as any).platform || '',
+                platform_cost: (item as any).platform_cost || 0,
               })
             }
             setUploadClient(null)

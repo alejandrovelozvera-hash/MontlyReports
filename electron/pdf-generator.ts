@@ -241,87 +241,57 @@ export async function generatePDF({
   const TW=(cw/COLS)-2
   // Calcular altura disponible para galería
   const availH=ph-y-16
-  const maxRows=Math.floor(availH/(TW*0.75+3))
+  const maxRows=Math.max(1,Math.floor(availH/(TW*0.75+3)))
   const TH=Math.min(50,Math.floor((availH-maxRows*3)/maxRows))
 
-  let row=0,col=0
-  for(let i=0;i<designs.length;i++){
-    const d=designs[i]
-    if(y+TH>ph-16)break
-    const tx=M+col*(TW+2)
-
-    // Card
-    doc.setFillColor(...CARD);doc.roundedRect(tx,y,TW,TH,1.5,1.5,'F')
-
-    // Imagen
+  // Dibuja una tarjeta de diseño en la posición (x, yy)
+  const drawCard=(d:Design,x:number,yy:number)=>{
+    doc.setFillColor(...CARD);doc.roundedRect(x,yy,TW,TH,1.5,1.5,'F')
     const img=cache.get(d.file_path||'')
-    if(img)drawImg(doc,img.data,img.fmt,tx+1,y+1,TW-2,TH-12)
-
-    // Badge "PAUTADO" si tiene plataforma
+    if(img)drawImg(doc,img.data,img.fmt,x+1,yy+1,TW-2,TH-12)
     if(d.platform){
       doc.setFillColor(...accent)
-      doc.roundedRect(tx+TW-18,y+2,16,4.5,1,1,'F')
+      doc.roundedRect(x+TW-18,yy+2,16,4.5,1,1,'F')
       doc.setFontSize(3.5);doc.setTextColor(...WHITE)
-      doc.text('PAUTADO',tx+TW-10,y+5,{align:'center'})
+      doc.text('PAUTADO',x+TW-10,yy+5,{align:'center'})
     }
-
-    // Fondo semi-transparente para texto abajo
     doc.setFillColor(...(isDark?[20,20,30]as[number,number,number]:[230,230,235]as[number,number,number]))
-    doc.rect(tx,y+TH-12,TW,12,'F')
-
-    // Título
+    doc.rect(x,yy+TH-12,TW,12,'F')
     doc.setFontSize(5.5);doc.setTextColor(...TEXT)
     const t=d.title.length>20?d.title.substring(0,18)+'…':d.title
-    doc.text(t,tx+2,y+TH-8.5)
-
-    // Descripción
+    doc.text(t,x+2,yy+TH-8.5)
     if(d.description){
       doc.setFontSize(4.5);doc.setTextColor(...MUTED)
       const desc=d.description.length>28?d.description.substring(0,26)+'…':d.description
-      doc.text(desc,tx+2,y+TH-4.5)
+      doc.text(desc,x+2,yy+TH-4.5)
     }
-
-    // Precio en la foto
     if(d.price&&d.price>0){
       doc.setFontSize(5.5);doc.setTextColor(...GREEN)
-      doc.text(`$${d.price.toFixed(2)}`,tx+TW-2,y+TH-8.5,{align:'right'})
+      doc.text(`$${d.price.toFixed(2)}`,x+TW-2,yy+TH-8.5,{align:'right'})
     }
-
-    // Platform + platform_cost
     if(d.platform){
       doc.setFontSize(4.5);doc.setTextColor(...MUTED)
       const platText=(d.platform_cost??0)>0?`${d.platform} $${(d.platform_cost??0).toFixed(2)}`:d.platform
-      doc.text(platText,tx+TW-2,y+TH-4.5,{align:'right'})
+      doc.text(platText,x+TW-2,yy+TH-4.5,{align:'right'})
     }
-
-    // Fecha pequeña
     const dd=new Date(d.design_date)
     const ds=isNaN(dd.getTime())?'—':`${String(dd.getDate()).padStart(2,'0')}/${String(dd.getMonth()+1).padStart(2,'0')}`
     doc.setFontSize(4.5);doc.setTextColor(...MUTED)
-    doc.text(ds,tx+2,y+TH-1)
-
-    col++
-    if(col>=COLS){col=0;row++;y+=TH+3}
+    doc.text(ds,x+2,yy+TH-1)
   }
 
-  // ── FOOTER — solo nombre + mes ──
-  doc.setFillColor(...accent);doc.rect(0,ph-12,pw,12,'F')
-  doc.setFontSize(7);doc.setTextColor(...WHITE)
-  doc.text(client.name,M,ph-6)
-  doc.text(`${monthName} ${year}`,pw/2,ph-6,{align:'center'})
-  if(client.email)doc.text(client.email,pw-M,ph-6,{align:'right'})
-
-  if(watermark){
-    doc.saveGraphicsState();doc.setFontSize(32);doc.setTextColor(200,200,200)
-    doc.text(watermark,pw/2,ph/2,{align:'center',angle:45});doc.restoreGraphicsState()
+  // Pie de página
+  const drawFooter=()=>{
+    doc.setFillColor(...accent);doc.rect(0,ph-12,pw,12,'F')
+    doc.setFontSize(7);doc.setTextColor(...WHITE)
+    doc.text(client.name,M,ph-6)
+    doc.text(`${monthName} ${year}`,pw/2,ph-6,{align:'center'})
+    if(client.email)doc.text(client.email,pw-M,ph-6,{align:'right'})
   }
 
-  onProgress(90)
-
-  // ── Página extra si no cupieron todos los diseños en la galería ──
-  const lastIdx=Math.min(designs.length, COLS*Math.floor((ph-y-16)/(TH+3))+designs.length)
-  const extra=designs.slice(lastIdx)
-  if(extra.length>0){
+  // Nueva página de galería (continuación)
+  const galleryBottom=ph-16
+  const newGalleryPage=()=>{
     doc.addPage()
     doc.setFillColor(...BG);doc.rect(0,0,pw,ph,'F')
     doc.setFillColor(...accent);doc.rect(0,0,pw,3,'F')
@@ -331,41 +301,30 @@ export async function generatePDF({
     doc.text(`${client.name} — continuación`,M,gy+7)
     doc.setFontSize(8);doc.setTextColor(...MUTED)
     doc.text(`${monthName} ${year}`,pw-M,gy+7,{align:'right'})
-    gy+=14
-    let ec=0
-    for(let i=0;i<extra.length;i++){
-      const d=extra[i];const tx=M+ec*(TW+2)
-      if(gy+TH>ph-16)break
-      doc.setFillColor(...CARD);doc.roundedRect(tx,gy,TW,TH,1.5,1.5,'F')
-      const img=cache.get(d.file_path||'')
-      if(img)drawImg(doc,img.data,img.fmt,tx+1,gy+1,TW-2,TH-12)
-      if(d.platform){
-        doc.setFillColor(...accent)
-        doc.roundedRect(tx+TW-18,gy+2,16,4.5,1,1,'F')
-        doc.setFontSize(3.5);doc.setTextColor(...WHITE)
-        doc.text('PAUTADO',tx+TW-10,gy+5,{align:'center'})
-      }
-      doc.setFillColor(...(isDark?[20,20,30]as[number,number,number]:[230,230,235]as[number,number,number]))
-      doc.rect(tx,gy+TH-12,TW,12,'F')
-      doc.setFontSize(5.5);doc.setTextColor(...TEXT)
-      doc.text(d.title.length>20?d.title.substring(0,18)+'…':d.title,tx+2,gy+TH-8.5)
-      if(d.description){
-        doc.setFontSize(4.5);doc.setTextColor(...MUTED)
-        doc.text(d.description.length>28?d.description.substring(0,26)+'…':d.description,tx+2,gy+TH-4.5)
-      }
-      if(d.price&&d.price>0){doc.setTextColor(...GREEN);doc.text(`$${d.price.toFixed(2)}`,tx+TW-2,gy+TH-8.5,{align:'right'})}
-      if(d.platform){
-        doc.setFontSize(4.5);doc.setTextColor(...MUTED)
-        doc.text((d.platform_cost??0)>0?`${d.platform} $${(d.platform_cost??0).toFixed(2)}`:d.platform,tx+TW-2,gy+TH-4.5,{align:'right'})
-      }
-      ec++
-      if(ec>=COLS){ec=0;gy+=TH+3}
-    }
-    doc.setFillColor(...accent);doc.rect(0,ph-12,pw,12,'F')
-    doc.setFontSize(7);doc.setTextColor(...WHITE)
-    doc.text(client.name,M,ph-6)
-    doc.text(`${monthName} ${year}`,pw/2,ph-6,{align:'center'})
+    return gy+14
   }
+
+  if(watermark){
+    doc.saveGraphicsState();doc.setFontSize(32);doc.setTextColor(200,200,200)
+    doc.text(watermark,pw/2,ph/2,{align:'center',angle:45});doc.restoreGraphicsState()
+  }
+
+  // Pagina la galería: cuando no cabe más en la página actual, crea una nueva
+  let col=0
+  for(let i=0;i<designs.length;i++){
+    const d=designs[i]
+    if(y+TH>galleryBottom){
+      drawFooter()
+      col=0
+      y=newGalleryPage()
+    }
+    drawCard(d,M+col*(TW+2),y)
+    col++
+    if(col>=COLS){col=0;y+=TH+3}
+  }
+  drawFooter()
+
+  onProgress(90)
 
   onProgress(95)
   fs.writeFileSync(outputPath,Buffer.from(doc.output('arraybuffer')))

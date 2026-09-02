@@ -118,32 +118,6 @@ function registerMediaProtocol() {
       return new Response(`Not found: ${filePath}`, { status: 404 })
     }
   })
-
-  ipcMain.handle('image:read-base64', async (_event, filePath: string) => {
-    try {
-      if (!filePath) return null
-      if (filePath.startsWith('http')) return null
-      if (!fs.existsSync(filePath)) return null
-      const data = fs.readFileSync(filePath)
-      const ext = path.extname(filePath).toLowerCase()
-      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
-      return `data:${mime};base64,${data.toString('base64')}`
-    } catch { return null }
-  })
-
-  ipcMain.on('image:get-url-sync', (event, filePath: string) => {
-    try {
-      if (!filePath || filePath.startsWith('http')) { event.returnValue = filePath || ''; return }
-      if (!fs.existsSync(filePath)) {
-        event.returnValue = null
-        return
-      }
-      const data = fs.readFileSync(filePath)
-      const ext = path.extname(filePath).toLowerCase()
-      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
-      event.returnValue = `data:${mime};base64,${data.toString('base64')}`
-    } catch { event.returnValue = null }
-  })
 }
 
 async function compressImage(inputPath: string, outputPath: string): Promise<void> {
@@ -202,6 +176,33 @@ function saveSupabaseMode(enabled: boolean) {
 }
 
 function registerIpcHandlers() {
+  // -- Image loading --
+  ipcMain.handle('image:read-base64', async (_event, filePath: string) => {
+    try {
+      if (!filePath) return null
+      if (filePath.startsWith('http')) return filePath
+      if (!fs.existsSync(filePath)) return null
+      const data = fs.readFileSync(filePath)
+      const ext = path.extname(filePath).toLowerCase()
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
+      return `data:${mime};base64,${data.toString('base64')}`
+    } catch { return null }
+  })
+
+  ipcMain.on('image:get-url-sync', (event, filePath: string) => {
+    try {
+      if (!filePath || filePath.startsWith('http')) { event.returnValue = filePath || ''; return }
+      if (!fs.existsSync(filePath)) {
+        event.returnValue = null
+        return
+      }
+      const data = fs.readFileSync(filePath)
+      const ext = path.extname(filePath).toLowerCase()
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg'
+      event.returnValue = `data:${mime};base64,${data.toString('base64')}`
+    } catch { event.returnValue = null }
+  })
+
   // -- Clients --
   ipcMain.handle('clients:list', () => {
     if (supabaseService.isEnabled()) return supabaseService.listClients()
@@ -291,20 +292,17 @@ function registerIpcHandlers() {
       const designsDir = path.join(app.getPath('userData'), 'designs', data.clientId)
       const ext = path.extname(data.filePath) || '.jpg'
       const { filePath, thumbPath } = await compressAndCopyImage(data.filePath, designsDir, `${id}${ext}`)
-      const result = await supabaseService.createDesign({ id, clientId: data.clientId, title: data.title, description: data.description || '', category: data.category || '', sort_order: data.sortOrder ?? 0, file_name: data.fileName, file_path: filePath, thumbnail_path: thumbPath, design_date: data.designDate, price: data.price ?? 0, platform: data.platform || '', platform_cost: data.platform_cost ?? 0 })
-      // Fire-and-forget upload to Storage — no bloquea al usuario
-      supabaseService.uploadFile('designs', `${data.clientId}/${id}${ext}`, filePath, 10000)
-        .then(async (fileUrl) => {
-          if (fileUrl) supabaseService.updateDesign(id, { file_url: fileUrl })
-        })
-        .catch((e: any) => console.error('[Upload] design image fail:', e?.message || e))
+      let fileUrl = filePath
+      let thumbUrl = thumbPath
+      try {
+        fileUrl = await supabaseService.uploadFile('designs', `${data.clientId}/${id}${ext}`, filePath, 10000)
+      } catch (e: any) { console.error('[Upload] design image fail:', e?.message || e) }
       if (thumbPath && fs.existsSync(thumbPath)) {
-        supabaseService.uploadFile('designs', `${data.clientId}/${id}_thumb${ext}`, thumbPath, 10000)
-          .then(async (thumbUrl) => {
-            if (thumbUrl) supabaseService.updateDesign(id, { thumbnail_url: thumbUrl })
-          })
-          .catch((e: any) => console.error('[Upload] thumb fail:', e?.message || e))
+        try {
+          thumbUrl = await supabaseService.uploadFile('designs', `${data.clientId}/${id}_thumb${ext}`, thumbPath, 10000)
+        } catch (e: any) { console.error('[Upload] thumb fail:', e?.message || e) }
       }
+      const result = await supabaseService.createDesign({ id, clientId: data.clientId, title: data.title, description: data.description || '', category: data.category || '', sort_order: data.sortOrder ?? 0, file_name: data.fileName, file_path: fileUrl, thumbnail_path: thumbUrl, design_date: data.designDate, price: data.price ?? 0, platform: data.platform || '', platform_cost: data.platform_cost ?? 0 })
       return result
     }
     const id = uuidv4()
@@ -339,11 +337,11 @@ function registerIpcHandlers() {
     if (design.thumbnail_path && fs.existsSync(design.thumbnail_path)) fs.unlinkSync(design.thumbnail_path)
     const { filePath } = await compressAndCopyImage(newPath, designsDir, `${id}${ext}`)
     if (supabaseService.isEnabled()) {
-      const updated = await supabaseService.updateDesign(id, { file_path: filePath, file_name: path.basename(newPath) })
-      supabaseService.uploadFile('designs', `${clientId}/${id}${ext}`, filePath, 10000).then((url) => {
-        if (url) supabaseService.updateDesign(id, { file_url: url })
-      }).catch((e: any) => console.error('[Upload replace] fail:', e?.message || e))
-      return updated
+      let fileUrl = filePath
+      try {
+        fileUrl = await supabaseService.uploadFile('designs', `${clientId}/${id}${ext}`, filePath, 10000)
+      } catch (e: any) { console.error('[Upload replace] fail:', e?.message || e) }
+      return supabaseService.updateDesign(id, { file_path: fileUrl, file_name: path.basename(newPath) })
     }
     execute('UPDATE designs SET file_path = ?, file_name = ?, thumbnail_path = ? WHERE id = ?', [filePath, path.basename(newPath), '', id])
     return queryOne('SELECT * FROM designs WHERE id = ?', [id])
