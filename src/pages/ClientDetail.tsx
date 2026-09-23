@@ -15,6 +15,7 @@ import PresentationMode from '../components/PresentationMode'
 import ProformaFlow from '../components/ProformaFlow'
 import FullScreenPreview from '../components/FullScreenPreview'
 import DesignEditDialog from '../components/DesignEditDialog'
+import { copyDesignsToMonth, getPreviousMonthsWithDesigns } from '../utils/designHelpers'
 
 const CATEGORIES_DEFAULT = ['Logo', 'Web', 'Redes', 'Packaging', 'Branding', 'Otro']
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
@@ -60,6 +61,7 @@ export default function ClientDetail() {
   const [showManage, setShowManage] = useState<'categories' | 'platforms' | null>(null)
   const [showCreateMenu, setShowCreateMenu] = useState(false)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null)
 
   const loadData = useCallback(async () => {
     if (!id) return
@@ -105,6 +107,95 @@ export default function ClientDetail() {
   if (selectedTags.length > 0) {
     visible = visible.filter((d) => selectedTags.includes(d.category))
   }
+
+  // Keyboard navigation for grid
+  useEffect(() => {
+    if (viewMode !== 'grid' || visible.length === 0) return
+    
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
+      if (showUploader || showUrlImport || showReport || showTemplates || showPresentation || showProforma || editDesign || previewIndex !== null) return
+      
+      const cols = 4
+      const maxIndex = visible.length - 1
+      
+      switch (e.key) {
+        case 'ArrowRight':
+          e.preventDefault()
+          setFocusedIndex(prev => {
+            if (prev === null) return 0
+            if (prev === maxIndex) return prev
+            return prev + 1
+          })
+          break
+        case 'ArrowLeft':
+          e.preventDefault()
+          setFocusedIndex(prev => {
+            if (prev === null) return 0
+            if (prev === 0) return prev
+            return prev - 1
+          })
+          break
+        case 'ArrowDown':
+          e.preventDefault()
+          setFocusedIndex(prev => {
+            if (prev === null) return 0
+            const next = prev + cols
+            return next > maxIndex ? maxIndex : next
+          })
+          break
+        case 'ArrowUp':
+          e.preventDefault()
+          setFocusedIndex(prev => {
+            if (prev === null) return 0
+            const next = prev - cols
+            return next < 0 ? 0 : next
+          })
+          break
+        case 'Enter':
+        case ' ':
+          if (focusedIndex !== null) {
+            e.preventDefault()
+            setPreviewIndex(focusedIndex)
+          }
+          break
+        case 'e':
+        case 'E':
+          if (focusedIndex !== null) {
+            e.preventDefault()
+            setEditDesign(visible[focusedIndex])
+          }
+          break
+        case 'Delete':
+        case 'Backspace':
+          if (focusedIndex !== null) {
+            e.preventDefault()
+            handleDelete(visible[focusedIndex].id)
+          }
+          break
+        case 'f':
+        case 'F':
+          if (focusedIndex !== null) {
+            e.preventDefault()
+            handleToggleFavorite(visible[focusedIndex].id)
+          }
+          break
+        case 'p':
+        case 'P':
+          if (focusedIndex !== null) {
+            e.preventDefault()
+            handleTogglePaid(visible[focusedIndex].id)
+          }
+          break
+        case 'Escape':
+          setFocusedIndex(null)
+          break
+      }
+    }
+    
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [viewMode, visible, showUploader, showUrlImport, showReport, showTemplates, showPresentation, showProforma, editDesign, previewIndex, focusedIndex])
 
   const toggleTag = (t: string) => setSelectedTags((p) => p.includes(t) ? p.filter((x) => x !== t) : [...p, t])
 
@@ -161,27 +252,63 @@ export default function ClientDetail() {
   }
 
   const handleTogglePaid = async (designId: string) => {
+    const design = designs.find(d => d.id === designId)
+    if (!design) return
+    const wasPaid = design.paid === 1
     await window.electronAPI.toggleDesignPaid(designId)
     loadData()
+    showToast(
+      wasPaid ? 'info' : 'success',
+      wasPaid ? 'Marcado como pendiente' : '✓ Marcado como cobrado',
+      {
+        label: wasPaid ? 'Deshacer' : 'Deshacer',
+        onClick: async () => {
+          await window.electronAPI.toggleDesignPaid(designId)
+          loadData()
+        }
+      }
+    )
   }
   const handleMarkAllPaid = async () => {
     const pendientes = visible.filter((d) => !d.paid)
     if (pendientes.length === 0) return
     const total = pendientes.reduce((s, d) => s + (d.price || 0) + ((d as any).platform_cost || 0), 0)
     if (!window.confirm(`¿Marcar como cobrado todo ${monthName} ${year}?\n${pendientes.length} diseño${pendientes.length !== 1 ? 's' : ''} · $${total.toFixed(2)}`)) return
+    const ids = pendientes.map(d => d.id)
     for (const d of pendientes) await window.electronAPI.toggleDesignPaid(d.id)
     loadData()
-    showToast('success', `${pendientes.length} diseño${pendientes.length !== 1 ? 's' : ''} marcados como cobrados`)
+    showToast(
+      'success',
+      `${pendientes.length} diseño${pendientes.length !== 1 ? 's' : ''} marcados como cobrados`,
+      {
+        label: 'Deshacer',
+        onClick: async () => {
+          for (const id of ids) await window.electronAPI.toggleDesignPaid(id)
+          loadData()
+        }
+      }
+    )
   }
   const handleBatchPaid = async (paid: boolean) => {
     const ids = Array.from(selected)
     if (ids.length === 0) return
     const targets = designs.filter((d) => ids.includes(d.id) && !!d.paid !== paid)
     if (targets.length === 0) { showToast('success', 'Ya están en ese estado'); return }
+    const targetIds = targets.map(d => d.id)
     for (const d of targets) await window.electronAPI.toggleDesignPaid(d.id)
     setSelected(new Set())
     loadData()
-    showToast('success', `${targets.length} marcado${targets.length !== 1 ? 's' : ''} como ${paid ? 'cobrado' : 'pendiente'}`)
+    showToast(
+      'success',
+      `${targets.length} marcado${targets.length !== 1 ? 's' : ''} como ${paid ? 'cobrado' : 'pendiente'}`,
+      {
+        label: 'Deshacer',
+        onClick: async () => {
+          for (const id of targetIds) await window.electronAPI.toggleDesignPaid(id)
+          loadData()
+        }
+      }
+    )
   }
 
   const handleBatchDelete = async () => {
@@ -526,19 +653,16 @@ export default function ClientDetail() {
           </div>
         </div>
       ) : visible.length === 0 ? (
-        <div className="card p-12 text-center">
-          <div className="w-12 h-12 mx-auto rounded-full bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-4">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-surface-400"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
-          </div>
-          <h4 className="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-1">Sin diseños aquí</h4>
-          <p className="text-sm text-surface-400 mb-4 max-w-sm mx-auto">
-            {multiMonth ? 'No hay diseños en este rango. Prueba con otro rango o cambia a mes único.' : `No hay diseños para ${monthName} ${year}. Súbelos y define honorario + pauta opcional.`}
-          </p>
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <button onClick={() => setShowUploader(true)} className="btn-primary">Subir diseños</button>
-            <button onClick={() => setShowUrlImport(true)} className="btn-secondary">Desde URL</button>
-          </div>
-        </div>
+        <SmartEmptyState
+          clientId={id!}
+          month={month}
+          year={year}
+          monthName={monthName}
+          designs={designs}
+          multiMonth={multiMonth}
+          onUpload={() => setShowUploader(true)}
+          onUrlImport={() => setShowUrlImport(true)}
+        />
       ) : viewMode === 'calendar' ? (
         /* Calendar view */
         <div className="glass-card overflow-hidden">
@@ -573,10 +697,15 @@ export default function ClientDetail() {
         </div>
       ) : (
         /* Grid view */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" role="grid" aria-label="Diseños del mes">
           {visible.map((d, i) => (
             <div key={d.id} draggable onDragStart={() => handleDragStart(i)} onDragEnter={() => handleDragEnter(i)} onDragEnd={handleDragEnd} onDragOver={(e) => e.preventDefault()}
-              className={`card group overflow-hidden transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5 ${selected.has(d.id) ? 'ring-2 ring-indigo-500' : ''} ${d.platform ? 'ring-2 ring-indigo-400/50 dark:ring-indigo-500/50' : ''} ${dragOver.current === i ? 'opacity-60 scale-95' : ''}`}>
+              className={`card group overflow-hidden transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5 ${selected.has(d.id) ? 'ring-2 ring-indigo-500' : ''} ${d.platform ? 'ring-2 ring-indigo-400/50 dark:ring-indigo-500/50' : ''} ${dragOver.current === i ? 'opacity-60 scale-95' : ''} ${focusedIndex === i ? 'ring-2 ring-indigo-500 ring-offset-2 ring-offset-white dark:ring-offset-surface-900 shadow-lg z-10' : ''}`}
+              role="gridcell"
+              tabIndex={focusedIndex === i ? 0 : -1}
+              onFocus={() => setFocusedIndex(i)}
+              onBlur={() => setFocusedIndex(prev => prev === i ? null : prev)}
+            >
               <div className="relative">
                 <button onClick={() => setPreviewIndex(i)} className="w-full min-h-[200px] bg-surface-100 dark:bg-surface-800 relative flex items-center justify-center">
                   <img src={window.electronAPI.getImageUrl(d.thumbnail_path || d.file_path)} alt={d.title}
@@ -725,6 +854,131 @@ export default function ClientDetail() {
           onAdd={saveCustomPlatform} onDelete={deleteCustomPlatform}
           onClose={() => { setShowManage(null); loadPlatforms().then(setPlatforms) }} />
       )}
+    </div>
+  )
+}
+
+function SmartEmptyState({
+  clientId,
+  month,
+  year,
+  monthName,
+  designs,
+  multiMonth,
+  onUpload,
+  onUrlImport,
+}: {
+  clientId: string
+  month: number
+  year: number
+  monthName: string
+  designs: Design[]
+  multiMonth: boolean
+  onUpload: () => void
+  onUrlImport: () => void
+}) {
+  const prevMonths = getPreviousMonthsWithDesigns(designs, month, year, 3)
+  
+  if (multiMonth) {
+    return (
+      <div className="card p-12 text-center">
+        <div className="w-12 h-12 mx-auto rounded-full bg-surface-100 dark:bg-surface-800 flex items-center justify-center mb-4">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-surface-400"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+        </div>
+        <h4 className="text-sm font-semibold text-surface-700 dark:text-surface-300 mb-1">Sin diseños en este rango</h4>
+        <p className="text-sm text-surface-400 mb-4 max-w-sm mx-auto">
+          No hay diseños en el rango seleccionado. Prueba con otro rango o cambia a mes único.
+        </p>
+        <div className="flex items-center justify-center gap-3 flex-wrap">
+          <button onClick={onUpload} className="btn-primary">Subir diseños</button>
+          <button onClick={onUrlImport} className="btn-secondary">Desde URL</button>
+        </div>
+      </div>
+    )
+  }
+
+  const hasPrevMonths = prevMonths.length > 0
+
+  return (
+    <div className="card p-8">
+      <div className="w-16 h-16 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 flex items-center justify-center mb-5">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="rgb(80,70,181)" strokeWidth="1.5" className="text-indigo-600 dark:text-indigo-400">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+      </div>
+      
+      <h4 className="text-lg font-semibold text-surface-900 dark:text-surface-100 text-center mb-1">
+        Sin diseños para {monthName} {year}
+      </h4>
+      
+      <p className="text-sm text-surface-400 text-center mb-6 max-w-sm mx-auto">
+        Aún no has subido diseños para este mes. Puedes empezar desde cero o copiar de un mes anterior.
+      </p>
+
+      {hasPrevMonths && (
+        <div className="space-y-3 mb-6 p-4 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900">
+          <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider mb-2">
+            💡 Mes{prevMonths.length > 1 ? 'es' : ''} anterior{prevMonths.length > 1 ? 'es' : ''} con diseños
+          </p>
+          <div className="space-y-2">
+            {prevMonths.map((pm: { month: number; year: number; count: number }) => (
+              <button
+                key={`${pm.year}-${pm.month}`}
+                onClick={async () => {
+                  const { copyDesignsToMonth: copyFn } = await import('../utils/designHelpers')
+                  const result = await copyFn({
+                    clientId,
+                    sourceMonth: pm.month,
+                    sourceYear: pm.year,
+                    targetMonth: month,
+                    targetYear: year,
+                    designs,
+                    includePrice: true,
+                    includePlatform: true,
+                  })
+                  if (result.success) {
+                    showToast('success', `Copiados ${result.count} diseño${result.count !== 1 ? 's' : ''} de ${getMonthName(pm.month)} ${pm.year}`)
+                    window.location.reload()
+                  } else {
+                    showToast('error', result.message || 'Error al copiar diseños')
+                  }
+                }}
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 hover:border-indigo-300 hover:shadow-md transition-all text-left"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center shrink-0">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(80,70,181)" strokeWidth="2">
+                      <rect x="9" y="9" width="13" height="13" rx="2" />
+                      <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-surface-900 dark:text-surface-100">
+                      {getMonthName(pm.month)} {pm.year}
+                    </p>
+                    <p className="text-xs text-surface-500">{pm.count} diseño{pm.count !== 1 ? 's' : ''}</p>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Copiar →</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center justify-center gap-3 flex-wrap">
+        <button onClick={onUpload} className="btn-primary">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          Subir diseños
+        </button>
+        <button onClick={onUrlImport} className="btn-secondary">Desde URL</button>
+      </div>
     </div>
   )
 }

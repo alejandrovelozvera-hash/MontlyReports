@@ -5,6 +5,7 @@ import { getMonthName, getCurrentMonth, getCurrentYear } from '../utils/date'
 import UnifiedUploadDialog from '../components/UnifiedUploadDialog'
 import StatsChart from '../components/StatsChart'
 import SearchBar from '../components/SearchBar'
+import { showToast } from '../components/Toast'
 
 const CATEGORY_COLORS: Record<string, string> = {
   Logo: '#6366f1', Web: '#8b5cf6', Redes: '#ec4899',
@@ -24,6 +25,7 @@ export default function Dashboard() {
   const [previews, setPreviews] = useState<Record<string, Design[]>>({})
   const [inactiveClients, setInactiveClients] = useState<Client[]>([])
   const [pendingThisMonth, setPendingThisMonth] = useState<{ count: number; total: number; items: (Design & { client_name: string })[] }>({ count: 0, total: 0, items: [] })
+  const [onboardingStep, setOnboardingStep] = useState<number>(clients.length === 0 ? 1 : 0)
 
   useEffect(() => { loadClients() }, [])
 
@@ -108,6 +110,18 @@ export default function Dashboard() {
         <div className="h-32 rounded-2xl skeleton" />
       </div>
     )
+  }
+
+  // Onboarding Wizard
+  if (onboardingStep > 0) {
+    return <OnboardingWizard
+      step={onboardingStep}
+      onNext={(nextStep) => setOnboardingStep(nextStep)}
+      onComplete={() => setOnboardingStep(0)}
+      clients={clients}
+      navigate={navigate}
+      setUploadClient={setUploadClient}
+    />
   }
 
   return (
@@ -378,9 +392,169 @@ export default function Dashboard() {
               })
             }
             setUploadClient(null)
+            if (onboardingStep === 2) setOnboardingStep(3)
           }}
           onClose={() => setUploadClient(null)} />
       )}
+    </div>
+  )
+}
+
+function OnboardingWizard({
+  step,
+  onNext,
+  onComplete,
+  clients,
+  navigate,
+  setUploadClient,
+}: {
+  step: number
+  onNext: (step: number) => void
+  onComplete: () => void
+  clients: Client[]
+  navigate: (path: string) => void
+  setUploadClient: (client: Client | null) => void
+}) {
+  const steps = [
+    { num: 1, title: 'Crear tu primer cliente', desc: 'Agrega un cliente para empezar a organizar tus diseños por mes' },
+    { num: 2, title: 'Subir tu primer diseño', desc: 'Arrastra una imagen, ponle título, categoría y honorario' },
+    { num: 3, title: 'Generar tu primer informe', desc: 'Crea un PDF profesional para enviar al cliente' },
+  ]
+
+  return (
+    <div className="flex items-center justify-center min-h-[60vh] p-6">
+      <div className="w-full max-w-md">
+        <div className="card-elevated p-8">
+          {/* Progress */}
+          <div className="mb-8">
+            <div className="flex items-center justify-between mb-2">
+              {steps.map((s, i) => (
+                <div key={s.num} className="flex flex-col items-center flex-1">
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm transition-all ${
+                    step > s.num ? 'bg-emerald-500 text-white' :
+                    step === s.num ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/30' :
+                    'bg-surface-100 dark:bg-surface-800 text-surface-400'
+                  }`}>
+                    {step > s.num ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>
+                    ) : s.num}
+                  </div>
+                  <p className={`text-xs mt-1.5 text-center ${step >= s.num ? 'text-surface-900 dark:text-surface-100 font-medium' : 'text-surface-400'}`}>
+                    {s.title}
+                  </p>
+                  {i < steps.length - 1 && (
+                    <div className={`w-full h-0.5 mt-2 rounded ${step > s.num ? 'bg-emerald-500' : 'bg-surface-100 dark:bg-surface-800'}`} />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Content */}
+          <div className="text-center mb-8">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 flex items-center justify-center mb-5">
+              {step === 1 && (
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="rgb(80,70,181)" strokeWidth="1.5" className="text-indigo-600 dark:text-indigo-400">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              )}
+              {step === 2 && (
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="rgb(80,70,181)" strokeWidth="1.5" className="text-indigo-600 dark:text-indigo-400">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+              )}
+              {step === 3 && (
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="rgb(80,70,181)" strokeWidth="1.5" className="text-indigo-600 dark:text-indigo-400">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                </svg>
+              )}
+            </div>
+            <h3 className="text-xl font-semibold text-surface-900 dark:text-surface-100 mb-2">
+              Paso {step} de 3
+            </h3>
+            <p className="text-surface-500 text-sm">{steps[step - 1].desc}</p>
+          </div>
+
+          {/* Actions */}
+          {step === 1 && (
+            <button
+              onClick={() => navigate('/clients')}
+              className="w-full btn-primary btn-lg"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                <circle cx="9" cy="7" r="4" />
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+              Ir a Clientes
+            </button>
+          )}
+
+          {step === 2 && clients.length > 0 && (
+            <div className="space-y-3">
+              <p className="text-xs text-surface-400">Selecciona un cliente para subir tu primer diseño:</p>
+              <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto">
+                {clients.map((client) => (
+                  <button
+                    key={client.id}
+                    onClick={() => setUploadClient(client)}
+                    className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-surface-200 dark:border-surface-700 hover:border-indigo-300 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/20 text-left transition-colors"
+                  >
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-semibold text-sm shrink-0" style={{backgroundColor: client.color}}>
+                      {client.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-surface-900 dark:text-surface-100 truncate">{client.name}</p>
+                      {client.company && <p className="text-xs text-surface-400 truncate">{client.company}</p>}
+                    </div>
+                    <span className="text-xs font-semibold text-indigo-600">Subir →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-3">
+              <p className="text-xs text-surface-400">Tu primer diseño está listo. Genera el PDF:</p>
+              {clients.length > 0 && (
+                <button
+                  onClick={() => navigate(`/clients/${clients[0].id}?report=1`)}
+                  className="w-full btn-primary btn-lg"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  Generar informe
+                </button>
+              )}
+              <button
+                onClick={onComplete}
+                className="w-full btn-ghost text-sm"
+              >
+                Saltar tutorial
+              </button>
+            </div>
+          )}
+
+          {step > 1 && (
+            <button
+              onClick={() => onNext(step - 1)}
+              className="w-full btn-ghost text-sm mt-4"
+            >
+              Atrás
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

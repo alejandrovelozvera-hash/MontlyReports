@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import TitleBar from './TitleBar'
@@ -10,54 +10,91 @@ function GlobalSearch({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('')
   const [results, setResults] = useState<(Design & { client_name: string })[]>([])
   const [clientsFiltered, setClientsFiltered] = useState<Client[]>([])
+  const [activeFilter, setActiveFilter] = useState<'all' | 'designs' | 'clients'>('all')
   const { clients } = useStore()
   const navigate = useNavigate()
+  const inputRef = useRef<HTMLInputElement>(null)
+  
+  useEffect(() => { inputRef.current?.focus() }, [])
+  
   useEffect(() => {
     if (!q.trim()) { setResults([]); setClientsFiltered([]); return }
     const t = setTimeout(async () => {
       const r = await window.electronAPI.searchDesigns(q)
-      setResults(r.slice(0, 6))
-      setClientsFiltered(clients.filter(c => c.name.toLowerCase().includes(q.toLowerCase()) || (c.company||'').toLowerCase().includes(q.toLowerCase())).slice(0, 4))
-    }, 200)
+      setResults(r.slice(0, 8))
+      setClientsFiltered(clients.filter(c => c.name.toLowerCase().includes(q.toLowerCase()) || (c.company||'').toLowerCase().includes(q.toLowerCase())).slice(0, 6))
+    }, 150)
     return () => clearTimeout(t)
   }, [q, clients])
+
+  const filteredResults = activeFilter === 'clients' ? [] : results
+  const filteredClients = activeFilter === 'designs' ? [] : clientsFiltered
+  
   return (
     <div className="dialog-overlay z-50" onClick={onClose}>
-      <div className="dialog-panel max-w-lg w-full" onClick={e => e.stopPropagation()}>
+      <div className="dialog-panel max-w-xl w-full" onClick={e => e.stopPropagation()}>
         <div className="p-4 border-b border-surface-200 dark:border-surface-800">
           <div className="relative">
             <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-400" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar clientes o diseños… (Esc para cerrar)" className="input pl-10 h-10 text-sm" />
+            <input ref={inputRef} autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar clientes, diseños, etiquetas, notas… (Esc para cerrar)" className="input pl-10 h-10 text-sm" />
           </div>
-          <p className="text-[11px] text-surface-400 mt-2">↵ para abrir · <kbd className="px-1 py-0.5 rounded bg-surface-100 dark:bg-surface-800 border text-[10px]">Ctrl+K</kbd> para abrir en cualquier parte</p>
+          <div className="flex items-center gap-2 mt-3 flex-wrap">
+            {(['all', 'designs', 'clients'] as const).map((f) => (
+              <button key={f} onClick={() => setActiveFilter(f)}
+                className={`px-2.5 py-1 rounded-full text-[10px] font-medium transition-all ${
+                  activeFilter === f
+                    ? 'bg-indigo-500 text-white shadow-sm'
+                    : 'text-surface-400 hover:text-surface-600 hover:bg-surface-100 dark:hover:bg-surface-800'
+                }`}>
+                {f === 'all' ? 'Todo' : f === 'designs' ? 'Diseños' : 'Clientes'}
+              </button>
+            ))}
+            <span className="ml-auto text-[10px] text-surface-400">
+              ↵ Abrir · ←/→ Filtros · Esc Cerrar
+            </span>
+          </div>
         </div>
-        <div className="max-h-[50vh] overflow-y-auto">
-          {q.trim() === '' ? <p className="p-8 text-center text-sm text-surface-400">Escribe para buscar…</p> :
-            (results.length === 0 && clientsFiltered.length === 0) ? <p className="p-8 text-center text-sm text-surface-400">Sin resultados para "{q}"</p> : (
-            <div className="p-2 space-y-3">
-              {clientsFiltered.length > 0 && (
-                <div>
-                  <p className="text-[11px] font-semibold tracking-widest text-surface-400 uppercase px-2 py-1">Clientes</p>
-                  {clientsFiltered.map(c => (
-                    <button key={c.id} onClick={() => { onClose(); navigate(`/clients/${c.id}`)}} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-50 dark:hover:bg-surface-800 text-left">
-                      <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs" style={{backgroundColor: c.color}}>{c.name.charAt(0)}</div>
-                      <div><p className="text-sm font-medium">{c.name}</p><p className="text-xs text-surface-400">{c.company || c.email || ''}</p></div>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {results.length > 0 && (
-                <div>
-                  <p className="text-[11px] font-semibold tracking-widest text-surface-400 uppercase px-2 py-1">Diseños</p>
-                  {results.map(d => (
-                    <button key={d.id} onClick={() => { onClose(); navigate(`/clients/${d.client_id}`)}} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-50 dark:hover:bg-surface-800 text-left">
-                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-surface-100 dark:bg-surface-800 shrink-0"><img src={window.electronAPI.getImageUrl(d.thumbnail_path || d.file_path)} alt="" className="w-full h-full object-contain" /></div>
-                      <div className="min-w-0 flex-1"><p className="text-sm font-medium truncate">{d.title}</p><p className="text-xs text-surface-400 truncate">{d.client_name}{d.category ? ` · ${d.category}` : ''}</p></div>
-                    </button>
-                  ))}
-                </div>
-              )}
+        <div className="max-h-[55vh] overflow-y-auto">
+          {q.trim() === '' ? (
+            <div className="p-8 text-center space-y-3">
+              <p className="text-sm text-surface-400">Escribe para buscar…</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {['logo', 'web', 'packaging', 'branding', 'redes'].map(tag => (
+                  <button key={tag} onClick={() => setQ(tag)} className="px-2 py-1 rounded-full text-xs bg-surface-100 dark:bg-surface-800 text-surface-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 hover:text-indigo-600 transition-colors">
+                    #{tag}
+                  </button>
+                ))}
+              </div>
             </div>
+          ) : (
+            filteredResults.length === 0 && filteredClients.length === 0 ? (
+              <p className="p-8 text-center text-sm text-surface-400">Sin resultados para "{q}"</p>
+            ) : (
+              <div className="p-2 space-y-3">
+                {filteredClients.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-semibold tracking-widest text-surface-400 uppercase px-2 py-1">Clientes ({filteredClients.length})</p>
+                    {filteredClients.map(c => (
+                      <button key={c.id} onClick={() => { onClose(); navigate(`/clients/${c.id}`)}} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-50 dark:hover:bg-surface-800 text-left">
+                        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-semibold text-xs" style={{backgroundColor: c.color}}>{c.name.charAt(0)}</div>
+                        <div><p className="text-sm font-medium">{c.name}</p><p className="text-xs text-surface-400">{c.company || c.email || ''}</p></div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {filteredResults.length > 0 && (
+                  <div>
+                    <p className="text-[11px] font-semibold tracking-widest text-surface-400 uppercase px-2 py-1">Diseños ({filteredResults.length})</p>
+                    {filteredResults.map(d => (
+                      <button key={d.id} onClick={() => { onClose(); navigate(`/clients/${d.client_id}`)}} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-surface-50 dark:hover:bg-surface-800 text-left">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-surface-100 dark:bg-surface-800 shrink-0"><img src={window.electronAPI.getImageUrl(d.thumbnail_path || d.file_path)} alt="" className="w-full h-full object-contain" /></div>
+                        <div className="min-w-0 flex-1"><p className="text-sm font-medium truncate">{d.title}</p><p className="text-xs text-surface-400 truncate">{d.client_name}{d.category ? ` · ${d.category}` : ''}</p></div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
           )}
         </div>
       </div>

@@ -37,6 +37,15 @@ export function getYears(): number[] {
   return years
 }
 
+export function getPrevMonth(month: number, year: number): { month: number; year: number } {
+  if (month === 1) return { month: 12, year: year - 1 }
+  return { month: month - 1, year }
+}
+
+export function getPrevYear(year: number): number {
+  return year - 1
+}
+
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD' }).format(amount)
 }

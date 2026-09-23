@@ -4,16 +4,17 @@ interface ToastMessage {
   id: number
   type: 'success' | 'error' | 'info'
   text: string
+  action?: { label: string; onClick: () => void }
 }
 
 let toastId = 0
 let addToastFn: ((msg: Omit<ToastMessage, 'id'>) => void) | null = null
 
-export function showToast(type: ToastMessage['type'], text: string) {
-  if (addToastFn) addToastFn({ type, text })
+export function showToast(type: ToastMessage['type'], text: string, action?: ToastMessage['action']) {
+  if (addToastFn) addToastFn({ type, text, action })
 }
 
-const DURATION = 3500
+const DURATION = 4000
 
 const icons: Record<string, string> = {
   success: 'M20 6L9 17l-5-5',
@@ -54,6 +55,14 @@ function ToastItem({ t, onClose }: { t: ToastMessage; onClose: (id: number) => v
     return () => { clearInterval(interval); clearTimeout(timer) }
   }, [t.id, onClose])
 
+  const handleActionClick = () => {
+    if (t.action) {
+      t.action.onClick()
+      setExiting(true)
+      setTimeout(() => onClose(t.id), 200)
+    }
+  }
+
   return (
     <div className={`pointer-events-auto flex flex-col overflow-hidden rounded-xl shadow-lg backdrop-blur-xl transition-all duration-300 ${exiting ? 'opacity-0 translate-x-8' : visible ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-8'}`}
       style={{ background: 'rgba(255,255,255,0.85)', border: '0.5px solid rgba(255,255,255,0.9)' }}>
@@ -65,6 +74,18 @@ function ToastItem({ t, onClose }: { t: ToastMessage; onClose: (id: number) => v
           </svg>
         </div>
         <p className="text-sm font-medium flex-1" style={{ color: 'rgb(23,23,23)' }}>{t.text}</p>
+        {t.action && (
+          <button onClick={handleActionClick}
+            className="px-3 py-1 rounded-lg text-xs font-semibold shrink-0 transition-all"
+            style={{
+              background: accentColors[t.type],
+              color: 'white',
+              boxShadow: `0 2px 8px ${accentColors[t.type]}40`
+            }}
+          >
+            {t.action.label}
+          </button>
+        )}
         <button onClick={() => { setExiting(true); setTimeout(() => onClose(t.id), 200) }}
           className="p-0.5 rounded opacity-50 hover:opacity-100 transition-opacity">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: 'rgb(115,115,115)' }}>
