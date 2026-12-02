@@ -181,9 +181,10 @@ export async function generatePDF({
   doc.setFillColor(...accent);doc.rect(M,y,cw,5.5,'F')
   doc.setFontSize(6);doc.setTextColor(...WHITE)
   doc.text('Diseño',M+2,y+3.8)
-  doc.text('Fecha',M+72,y+3.8)
-  doc.text('Categoría',M+100,y+3.8)
-  doc.text('Plataforma',M+140,y+3.8)
+  doc.text('Fecha',M+75,y+3.8)
+  doc.text('Categoría',M+102,y+3.8)
+  doc.text('Plataforma',M+128,y+3.8)
+  doc.text('Precio',pw-M-2,y+3.8,{align:'right'})
   y+=6.5
 
   let alt=false
@@ -198,17 +199,30 @@ export async function generatePDF({
     const ds=isNaN(dd.getTime())?'—':`${String(dd.getDate()).padStart(2,'0')}/${String(dd.getMonth()+1).padStart(2,'0')}/${dd.getFullYear()}`
     doc.setFontSize(6);doc.setTextColor(...TEXT);doc.text(t,M+2,y+3.5)
     doc.setTextColor(...MUTED)
-    doc.text(ds,M+72,y+3.5)
-    doc.text(d.category||'—',M+100,y+3.5)
+    doc.text(ds,M+75,y+3.5)
+    doc.text(d.category||'—',M+102,y+3.5)
     const plat=d.platform||'—'
     if(d.platform){doc.setTextColor(...accent);doc.setFontSize(5.5)}else{doc.setTextColor(...MUTED);doc.setFontSize(6)}
-    doc.text(plat,M+140,y+3.5)
+    doc.text(plat,M+128,y+3.5)
     doc.setFontSize(6)
+    const rowTotal=(d.price||0)+(d.platform_cost||0)
+    if(rowTotal>0){doc.setTextColor(...GREEN);doc.text(`$${rowTotal.toFixed(2)}`,pw-M-2,y+3.5,{align:'right'})}
+    else{doc.setTextColor(...MUTED);doc.text('—',pw-M-2,y+3.5,{align:'right'})}
     y+=5
   }
 
-  // Cierre de la tabla de detalle (el resumen económico va al final del informe)
-  doc.setDrawColor(...accent);doc.setLineWidth(0.3);doc.line(M,y,pw-M,y);y+=8
+  // Total general (los precios por diseño ya incluyen honorarios + pauta)
+  doc.setDrawColor(...accent);doc.setLineWidth(0.3);doc.line(M,y,pw-M,y);y+=3
+  if(total>0){
+    doc.setFontSize(8.5);doc.setTextColor(...GREEN)
+    doc.text(`TOTAL  $${total.toFixed(2)}`,pw-M-2,y+3,{align:'right'})
+    y+=6
+    if(totalPlatform>0){
+      doc.setFontSize(5.5);doc.setTextColor(...MUTED)
+      doc.text('Los precios por diseño incluyen honorarios + pauta',pw-M-2,y+2,{align:'right'})
+    }
+  }
+  y+=8
 
   // Mensaje personal
   if(personalMessage){
@@ -221,7 +235,7 @@ export async function generatePDF({
 
   onProgress(40)
 
-  // ── GALERÍA de entregables (sin precios; el resumen va al final) ──
+  // ── GALERÍA con precio por diseño (honorario + pauta incluidos) ──
   const COLS=3
   const TW=(cw/COLS)-2
   // Calcular altura disponible para galería
@@ -249,6 +263,11 @@ export async function generatePDF({
       doc.setFontSize(4.5);doc.setTextColor(...MUTED)
       const desc=d.description.length>28?d.description.substring(0,26)+'…':d.description
       doc.text(desc,x+2,yy+TH-4.5)
+    }
+    const cardTotal=(d.price||0)+(d.platform_cost||0)
+    if(cardTotal>0){
+      doc.setFontSize(5.5);doc.setTextColor(...GREEN)
+      doc.text(`$${cardTotal.toFixed(2)}`,x+TW-2,yy+TH-8.5,{align:'right'})
     }
     if(d.platform){
       doc.setFontSize(4.5);doc.setTextColor(...MUTED)
@@ -301,42 +320,6 @@ export async function generatePDF({
     drawCard(d,M+col*(TW+2),y)
     col++
     if(col>=COLS){col=0;y+=TH+3}
-  }
-
-  // ── Resumen económico al final del informe ──
-  if(total>0){
-    const showFees=totalDesigns>0
-    const showPlatform=totalPlatform>0
-    const rowCount=(showFees?1:0)+(showPlatform?1:0)
-    const boxW=86
-    const boxX=pw-M-boxW
-    const boxH=16+rowCount*5
-    let boxTop=col>0?y+TH+3:y
-    if(boxTop+boxH>galleryBottom){
-      drawFooter()
-      boxTop=newGalleryPage()
-    }
-    doc.setFillColor(...CARD)
-    doc.roundedRect(boxX,boxTop,boxW,boxH,2,2,'F')
-    doc.setFontSize(6);doc.setTextColor(...MUTED)
-    doc.text('RESUMEN',boxX+4,boxTop+5.5)
-    let ry=boxTop+10
-    doc.setFontSize(7.5)
-    if(showFees){
-      doc.setTextColor(...MUTED);doc.text('Honorarios por diseño',boxX+4,ry)
-      doc.setTextColor(...TEXT);doc.text(`$${totalDesigns.toFixed(2)}`,boxX+boxW-4,ry,{align:'right'})
-      ry+=5
-    }
-    if(showPlatform){
-      doc.setTextColor(...MUTED);doc.text('Inversión en pauta',boxX+4,ry)
-      doc.setTextColor(...TEXT);doc.text(`$${totalPlatform.toFixed(2)}`,boxX+boxW-4,ry,{align:'right'})
-      ry+=5
-    }
-    doc.setDrawColor(...accent);doc.setLineWidth(0.2)
-    doc.line(boxX+4,ry-1.5,boxX+boxW-4,ry-1.5)
-    doc.setFontSize(9.5);doc.setTextColor(...GREEN)
-    doc.text('TOTAL',boxX+4,ry+3)
-    doc.text(`$${total.toFixed(2)}`,boxX+boxW-4,ry+3,{align:'right'})
   }
   drawFooter()
 
