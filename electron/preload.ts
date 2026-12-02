@@ -127,8 +127,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   exportClientData: (clientId: string) => ipcRenderer.invoke('export:client-data', clientId),
 
   // Supabase migration
-  runMigration: (url: string, anonKey: string) => ipcRenderer.invoke('migration:run', url, anonKey),
-  saveMigrationConfig: (url: string, anonKey: string) => ipcRenderer.invoke('migration:save-config', url, anonKey),
+  runMigration: (url: string, anonKey: string, serviceKey: string) => ipcRenderer.invoke('migration:run', url, anonKey, serviceKey),
+  saveMigrationConfig: (url: string, anonKey: string, serviceKey: string) => ipcRenderer.invoke('migration:save-config', url, anonKey, serviceKey),
   getMigrationConfig: () => ipcRenderer.invoke('migration:get-config'),
   setSupabaseMode: (enabled: boolean) => ipcRenderer.invoke('migration:set-mode', enabled),
   getSupabaseMode: () => ipcRenderer.invoke('migration:get-mode'),

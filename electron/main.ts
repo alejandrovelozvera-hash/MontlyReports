@@ -10,7 +10,10 @@ import * as supabaseService from './supabase-service'
 
 let archiver: any = null
 async function getArchiver() {
-  if (!archiver) archiver = (await import('archiver')).default
+  if (!archiver) {
+    const mod = await import('archiver')
+    archiver = mod.default || mod
+  }
   return archiver
 }
 
@@ -160,11 +163,13 @@ function sendProgress(progress: number) {
 function initSupabaseFromSettings() {
   try {
     const url = (queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_url']) as any)?.value
-    const key = (queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_anon_key']) as any)?.value
+    const anonKey = (queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_anon_key']) as any)?.value
+    const serviceKey = (queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_service_key']) as any)?.value
     const use = (queryOne('SELECT value FROM settings WHERE key = ?', ['use_supabase']) as any)?.value
-    if (url && key) {
-      configureSupabase(url, key)
-      supabaseService.configureSupabase(url, key)
+    if (url && serviceKey) {
+      // Main process uses service_role key (bypass RLS, full access)
+      configureSupabase(url, serviceKey)
+      supabaseService.configureSupabase(url, serviceKey)
       supabaseService.setEnabled(use === 'true')
     }
   } catch {}
@@ -700,16 +705,28 @@ function registerIpcHandlers() {
     if (result.canceled || !result.filePath) return null
     saveDb()
     const ar = await getArchiver()
-    await new Promise<void>((resolve, reject) => {
-      const output = fs.createWriteStream(result.filePath!)
-      const archive = ar('zip', { zlib: { level: 9 } })
-      output.on('close', resolve)
-      archive.on('error', reject)
-      archive.pipe(output)
-      archive.directory(app.getPath('userData'), 'backup', { ignore: (n: string) => n.startsWith('__') })
-      archive.finalize()
-    })
-    return result.filePath
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const output = fs.createWriteStream(result.filePath!)
+        const archive = ar('zip', { zlib: { level: 9 } })
+        
+        output.on('close', () => {
+          console.log('[Backup] Zip creado:', result.filePath)
+          resolve()
+        })
+        output.on('error', reject)
+        archive.on('error', reject)
+        archive.on('warning', (err) => console.warn('[Backup] Warning:', err))
+        
+        archive.pipe(output)
+        archive.directory(app.getPath('userData'), 'backup', { ignore: (n: string) => n.startsWith('__') })
+        archive.finalize()
+      })
+      return result.filePath
+    } catch (err) {
+      console.error('[Backup] Error:', err)
+      throw err
+    }
   })
 
   ipcMain.handle('backup:restore-dialog', async () => {
@@ -1034,24 +1051,28 @@ function registerIpcHandlers() {
   })
 
   // -- Supabase Migration --
-  ipcMain.handle('migration:run', async (_event, supabaseUrl, supabaseAnonKey) => {
-    configureSupabase(supabaseUrl, supabaseAnonKey)
+  ipcMain.handle('migration:run', async (_event, supabaseUrl, supabaseAnonKey, supabaseServiceKey) => {
+    // Migration runs in main process, use service_role key
+    configureSupabase(supabaseUrl, supabaseServiceKey)
     const logs: string[] = []
     await runMigration((msg) => { logs.push(msg); console.log(msg) })
     return logs
   })
 
-  ipcMain.handle('migration:save-config', (_event, supabaseUrl, supabaseAnonKey) => {
+  ipcMain.handle('migration:save-config', (_event, supabaseUrl, supabaseAnonKey, supabaseServiceKey) => {
     execute('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['supabase_url', supabaseUrl])
     execute('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['supabase_anon_key', supabaseAnonKey])
-    configureSupabase(supabaseUrl, supabaseAnonKey)
-    supabaseService.configureSupabase(supabaseUrl, supabaseAnonKey)
+    execute('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['supabase_service_key', supabaseServiceKey])
+    // Main process uses service_role key
+    configureSupabase(supabaseUrl, supabaseServiceKey)
+    supabaseService.configureSupabase(supabaseUrl, supabaseServiceKey)
   })
 
   ipcMain.handle('migration:get-config', () => {
     const url = queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_url'])
     const key = queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_anon_key'])
-    return { supabaseUrl: (url as any)?.value || '', supabaseAnonKey: (key as any)?.value || '' }
+    const serviceKey = queryOne('SELECT value FROM settings WHERE key = ?', ['supabase_service_key'])
+    return { supabaseUrl: (url as any)?.value || '', supabaseAnonKey: (key as any)?.value || '', supabaseServiceKey: (serviceKey as any)?.value || '' }
   })
 
   ipcMain.handle('migration:set-mode', async (_event, enabled: boolean) => {

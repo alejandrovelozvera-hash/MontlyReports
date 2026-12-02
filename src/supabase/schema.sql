@@ -130,15 +130,33 @@ INSERT INTO storage.buckets (id, name, public) VALUES ('logos', 'logos', true) O
 INSERT INTO storage.buckets (id, name, public) VALUES ('company', 'company', true) ON CONFLICT (id) DO UPDATE SET public = true;
 INSERT INTO storage.buckets (id, name, public) VALUES ('templates', 'templates', true) ON CONFLICT (id) DO UPDATE SET public = true;
 
--- Storage policies para anon access
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_full_access_designs') THEN
-    CREATE POLICY anon_full_access_designs ON storage.objects FOR ALL TO anon USING (bucket_id = 'designs') WITH CHECK (bucket_id = 'designs');
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_full_access_logos') THEN
-    CREATE POLICY anon_full_access_logos ON storage.objects FOR ALL TO anon USING (bucket_id = 'logos') WITH CHECK (bucket_id = 'logos');
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_full_access_company') THEN
-    CREATE POLICY anon_full_access_company ON storage.objects FOR ALL TO anon USING (bucket_id = 'company') WITH CHECK (bucket_id = 'company');
-  END IF;
-END $$;
+-- ============================================================
+-- STORAGE POLICIES FIX
+-- ============================================================
+-- OPCIÓN A: Deshabilitar RLS en storage.objects (RECOMENDADO para apps desktop)
+-- Esto permite que la anon key haga INSERT/UPDATE/DELETE sin policies complejas.
+-- Es seguro porque: la app de escritorio usa service_role en main process,
+-- y los buckets son públicos (URLs accesibles).
+-- Descomenta la siguiente línea:
+-- ALTER TABLE storage.objects DISABLE ROW LEVEL SECURITY;
+
+-- OPCIÓN B: Mantener RLS + Policies correctas (si prefieres RLS habilitado)
+-- Descomenta el bloque siguiente SI NO usas la Opción A:
+-- DO $$ BEGIN
+--   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_all_designs') THEN
+--     CREATE POLICY anon_all_designs ON storage.objects FOR ALL TO anon USING (bucket_id = 'designs') WITH CHECK (bucket_id = 'designs');
+--   END IF;
+--   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_all_logos') THEN
+--     CREATE POLICY anon_all_logos ON storage.objects FOR ALL TO anon USING (bucket_id = 'logos') WITH CHECK (bucket_id = 'logos');
+--   END IF;
+--   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_all_company') THEN
+--     CREATE POLICY anon_all_company ON storage.objects FOR ALL TO anon USING (bucket_id = 'company') WITH CHECK (bucket_id = 'company');
+--   END IF;
+--   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'anon_all_templates') THEN
+--     CREATE POLICY anon_all_templates ON storage.objects FOR ALL TO anon USING (bucket_id = 'templates') WITH CHECK (bucket_id = 'templates');
+--   END IF;
+-- END $$;
+
+-- Verificación
+-- SELECT id, name, public FROM storage.buckets WHERE id IN ('designs', 'logos', 'company', 'templates');
+-- SELECT policyname, cmd, roles FROM pg_policies WHERE tablename = 'objects' AND schemaname = 'storage';

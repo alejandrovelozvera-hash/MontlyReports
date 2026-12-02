@@ -663,6 +663,7 @@ function ProformaTemplateManager() {
 function SupabaseMigration() {
   const [url, setUrl] = useState('')
   const [anonKey, setAnonKey] = useState('')
+  const [serviceKey, setServiceKey] = useState('')
   const [migrating, setMigrating] = useState(false)
   const [logs, setLogs] = useState<string[]>([])
   const [saved, setSaved] = useState(false)
@@ -677,23 +678,24 @@ function SupabaseMigration() {
     ]).then(([cfg, mode]) => {
       if (cfg.supabaseUrl) setUrl(cfg.supabaseUrl)
       if (cfg.supabaseAnonKey) setAnonKey(cfg.supabaseAnonKey)
+      if (cfg.supabaseServiceKey) setServiceKey(cfg.supabaseServiceKey)
       setSupabaseMode(mode)
       setToggleLoading(false)
     })
   }, [])
 
   async function handleSave() {
-    await window.electronAPI.saveMigrationConfig(url, anonKey)
+    await window.electronAPI.saveMigrationConfig(url, anonKey, serviceKey)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
 
   async function handleMigrate() {
-    if (!url || !anonKey) return
+    if (!url || !anonKey || !serviceKey) return
     setMigrating(true)
     setLogs([])
     try {
-      const result = await window.electronAPI.runMigration(url, anonKey)
+      const result = await window.electronAPI.runMigration(url, anonKey, serviceKey)
       setLogs(result)
     } catch (e: any) {
       setLogs((prev) => [...prev, `ERROR: ${e.message || e}`])
@@ -703,7 +705,7 @@ function SupabaseMigration() {
   }
 
   async function handleUploadFiles() {
-    if (!url || !anonKey) return
+    if (!url || !anonKey || !serviceKey) return
     setUploadingFiles(true)
     setLogs([])
     try {
@@ -758,7 +760,7 @@ function SupabaseMigration() {
         </p>
         <ol className="text-xs text-surface-500 space-y-1 list-decimal pl-4">
           <li>Crea un proyecto gratis en <strong>supabase.com</strong></li>
-          <li>Ve a Settings → API y copia <strong>Project URL</strong> y <strong>anon public key</strong></li>
+          <li>Ve a Settings → API y copia <strong>Project URL</strong>, <strong>anon public key</strong> y <strong>service_role key</strong></li>
           <li>Ve a SQL Editor, pega el contenido de <strong>src/supabase/schema.sql</strong> y ejecútalo</li>
           <li>Configura las credenciales abajo y haz clic en "Migrar"</li>
         </ol>
@@ -769,18 +771,24 @@ function SupabaseMigration() {
               className="input" placeholder="https://xxxx.supabase.co" />
           </div>
           <div>
-            <label className="label">Supabase Anon Key</label>
+            <label className="label">Supabase Anon Key (para renderer)</label>
             <input type="text" value={anonKey} onChange={(e) => setAnonKey(e.target.value)}
               className="input font-mono text-xs" placeholder="eyJhbGciOiJIUzI1NiIs..." />
+          </div>
+          <div>
+            <label className="label">Supabase Service Role Key (para main process)</label>
+            <input type="text" value={serviceKey} onChange={(e) => setServiceKey(e.target.value)}
+              className="input font-mono text-xs" placeholder="eyJhbGciOiJIUzI1NiIs... (service_role)" />
+            <p className="text-xs text-surface-400 mt-1">Se usa solo en el proceso principal para subir archivos y bypass RLS</p>
           </div>
           <div className="flex gap-2 flex-wrap">
             <button onClick={handleSave} className="btn-secondary text-sm">
               {saved ? 'Guardado ✓' : 'Guardar configuración'}
             </button>
-            <button onClick={handleMigrate} disabled={migrating || !url || !anonKey} className="btn-primary text-sm">
+            <button onClick={handleMigrate} disabled={migrating || !url || !anonKey || !serviceKey} className="btn-primary text-sm">
               {migrating ? 'Migrando...' : 'Migrar a Supabase'}
             </button>
-            <button onClick={handleUploadFiles} disabled={uploadingFiles || !url || !anonKey} className="btn-secondary text-sm">
+            <button onClick={handleUploadFiles} disabled={uploadingFiles || !url || !anonKey || !serviceKey} className="btn-secondary text-sm">
               {uploadingFiles ? 'Subiendo...' : 'Subir archivos pendientes'}
             </button>
           </div>

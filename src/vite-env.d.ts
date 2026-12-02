@@ -64,9 +64,9 @@ declare global {
     removeProformaTemplate: () => Promise<{exists:boolean}>
 
     // Supabase migration
-    runMigration: (url: string, anonKey: string) => Promise<string[]>
-    saveMigrationConfig: (url: string, anonKey: string) => Promise<void>
-    getMigrationConfig: () => Promise<{ supabaseUrl: string; supabaseAnonKey: string }>
+    runMigration: (url: string, anonKey: string, serviceKey: string) => Promise<string[]>
+    saveMigrationConfig: (url: string, anonKey: string, serviceKey: string) => Promise<void>
+    getMigrationConfig: () => Promise<{ supabaseUrl: string; supabaseAnonKey: string; supabaseServiceKey: string }>
     setSupabaseMode: (enabled: boolean) => Promise<void>
     getSupabaseMode: () => Promise<boolean>
     uploadPendingFiles: () => Promise<string[]>
