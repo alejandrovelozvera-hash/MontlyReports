@@ -321,6 +321,44 @@ export async function generatePDF({
     col++
     if(col>=COLS){col=0;y+=TH+3}
   }
+
+  // ── Descripciones completas (si alguna pieza tiene descripción) ──
+  const described = designs.filter((d) => (d.description || '').trim())
+  if (described.length > 0) {
+    drawFooter()
+    y = newGalleryPage()
+    doc.setFontSize(12); doc.setTextColor(...TEXT)
+    doc.text('Descripciones de diseños', M, y + 5)
+    y += 12
+    doc.setDrawColor(...accent); doc.setLineWidth(0.4)
+    doc.line(M, y, pw - M, y); y += 7
+
+    for (const d of described) {
+      // Título del diseño
+      doc.setFontSize(9); doc.setTextColor(...accent)
+      const titleLines = doc.splitTextToSize(d.title, cw)
+      doc.text(titleLines, M, y)
+      y += titleLines.length * 4.5 + 1
+
+      // Texto completo, respetando los saltos de línea
+      const rawLines = String(d.description || '').split(/\r?\n/)
+      doc.setFontSize(7); doc.setTextColor(...TEXT)
+      for (const raw of rawLines) {
+        const wrapped = raw.trim() ? doc.splitTextToSize(raw, cw) : ['']
+        for (const line of wrapped) {
+          if (y + 4 > ph - 18) {
+            drawFooter()
+            y = newGalleryPage()
+          }
+          if (line) doc.text(line, M, y)
+          y += 4
+        }
+      }
+      y += 3
+      doc.setDrawColor(...MUTED); doc.setLineWidth(0.2)
+      doc.line(M, y, pw - M, y); y += 7
+    }
+  }
   drawFooter()
 
   onProgress(90)
